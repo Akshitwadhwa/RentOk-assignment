@@ -1,0 +1,89 @@
+# RentOk LLM gateway
+
+Node.js 24 with built-in HTTP and fetch. Run `npm ci` on a fresh checkout to install Drizzle ORM and the PostgreSQL driver (pg).
+
+The server and admin CLI apply pending Drizzle migrations automatically from `drizzle/` when connecting to PostgreSQL. On a fresh checkout, create a dedicated PostgreSQL database and set `DATABASE_URL` in `.env` to its connection string. Use a role with permission to create schemas and tables. Drizzle mappings live in `src/schema.js`. Back up the database before applying future migrations.
+
+## Run locally
+
+This workspace has a private PostgreSQL 16 cluster in ignored `data/pg` on 127.0.0.1:55432. It starts manually. After a restart, run `pg_ctl -D data/pg -l data/pg.log start` from the project root. Stop it with `pg_ctl -D data/pg stop`. The cluster and credentials are local to this workspace.
+
+For the local chatbot, run `npm run dev` and open [RentOk Chat](http://127.0.0.1:3000). This mode binds to the local machine and reads provider keys from .env on every message. You can open the page and connect a virtual key before configuring OpenAI. Use **Add virtual key** to connect, then type a question and press Enter. Each message is independent. The transcript stays in the page until a refresh or account change.
+
+1. Fill in `OPENAI_API_KEY` and optionally `GEMINI_API_KEY` for fallback in the server's ignored `.env`. For a fresh checkout, first copy `.env.example` to `.env`. Never put provider credentials in the client.
+2. From the project directory, issue a private gateway key and start the service.
+
+```sh
+npm run admin -- issue alice 10000
+npm start
+```
+
+The command displays the key once. Give it only to Alice. Each username has one key. Possession of the key authenticates the caller. There is no password login or public registration. To change Alice's lifetime token cap without resetting usage, run `npm run admin -- budget alice 25000`. Set the cap to 0 to block new generation.
+
+3. In another terminal, enter the virtual key at the hidden prompt (zsh).
+
+```sh
+read -rs 'GATEWAY_KEY?Virtual key: '
+curl -sS http://localhost:3000/chat \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Explain a database index in one sentence.","max_output_tokens":128}'
+curl -sS http://localhost:3000/usage -H "Authorization: Bearer $GATEWAY_KEY"
+unset GATEWAY_KEY
+```
+
+`POST /chat` takes a single text prompt. The output allowance defaults to 256 and accepts 16–4096. Success includes text, request ID, model, truncation flag, input and output token counts and estimated USD for the returned generation. `GET /usage` totals all metered attempts for the authenticated key, including any billed attempts before fallback. `GET /health` checks process availability only.
+
+### Switching models after a timeout
+
+Omit `model` for OpenAI first with automatic Gemini fallback on ordinary provider errors. Set `model` to `gpt-5.4-mini` or `gemini-3.1-flash-lite` to use only that model.
+
+A timeout returns HTTP 504 with `error: "provider_timeout"` and a `message`. The gateway may send the prompt to the other provider for token counting. If the untried model fits the available balance, the response includes `suggested_model`. To accept, repeat `POST /chat` with the same prompt and output limit and add the suggested model, as shown below.
+
+```json
+{"prompt":"Explain a database index in one sentence.","max_output_tokens":128,"model":"gemini-3.1-flash-lite"}
+```
+
+The gateway checks the shared budget again before generating. A timed-out generation retains its reservation until reconciled.
+
+Invalid input returns 400 or 413, bad keys 401, blocked content 422, insufficient budget 429 and unavailable providers 502. Reduce the requested output limit if the full allowance does not fit.
+
+## Verification and hosting
+
+Run `npm test` as a non-root user on macOS or Linux with PostgreSQL 16 tools (`initdb`, `pg_ctl`) on PATH. Tests create a disposable PostgreSQL cluster using a private Unix socket. Tests substitute HTTP responses only inside the test suite. To verify live fallback locally, temporarily set the OpenAI key to an invalid value, restart, and repeat the example with a working Gemini key. Check the returned model and restore the original setting. Live requests may incur charges.
+
+Use HTTPS and point every instance and the admin CLI at the same PostgreSQL database. Keep DATABASE_URL private and use TLS for remote database connections. Never log Authorization headers. Both providers may receive the same prompt.
+
+Inspect recent generation attempts using psql.
+
+```sql
+SELECT key_id, request_id, created_at, model, status, reserved,
+       input_tokens, output_tokens, cost_nusd / 1e9 AS estimated_usd
+FROM attempts ORDER BY id DESC LIMIT 20;
+```
+
+## Browse PostgreSQL with Drizzle Studio
+
+With PostgreSQL running and the schema initialized, run `npm run studio` from the project root and open [Drizzle Studio](https://local.drizzle.studio). The local process listens on 127.0.0.1:4983 and uses DATABASE_URL from .env. The gateway can be stopped while inspecting data.
+
+Open **users** for names and token caps, **attempts** for generation history, or **balances** for per-user totals. Remaining tokens are cap minus used and held. Divide cost or cost_nusd by 1,000,000,000 to get USD. Empty tables are expected until you issue keys and send requests.
+
+Studio can edit the database. Keep it local, use the admin CLI to issue keys, and stop Studio with Ctrl+C in its terminal when done.
+
+## Deploy to Render
+
+The [Blueprint](./render.yaml) provisions a Node.js web service and PostgreSQL 16 in Singapore. Review [free plan limits](https://render.com/docs/free) before deploying. Free databases expire after 30 days.
+
+1. In Render, create a Blueprint from the private GitHub repository and select the main branch. Grant Render access to this repository.
+2. Enter the OpenAI and Gemini credentials when prompted. Render supplies the internal database URL and port. The server applies migrations on startup.
+3. Check the service URL at `/health` and open `/` for the chatbot. The new database starts empty. Local users, virtual keys and usage history stay on your machine.
+4. To issue a hosted key from your Mac or inspect hosted data with Drizzle Studio, allow only your current IP in the Render database's Networking settings. Use the external database URL with TLS in a separate terminal session. In zsh:
+
+```sh
+read -rs 'DATABASE_URL?Render external database URL: '
+export DATABASE_URL
+npm run admin -- issue evaluator 10000
+npm run studio
+```
+
+Save the displayed virtual key privately and use it to test the deployed chatbot. Stop Studio with Ctrl+C and run `unset DATABASE_URL` when done. Remove the external access rule afterwards. Keep Studio off the public web service.

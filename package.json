@@ -1,0 +1,28 @@
+{
+  "name": "rentok-gateway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "admin": "node --env-file-if-exists=.env src/admin.js",
+    "test": "node --test",
+    "studio": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs studio --host 127.0.0.1",
+    "dev": "node --env-file-if-exists=.env src/server.js --local"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "markdown-it": "^15.1.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.4"
+    }
+  }
+}

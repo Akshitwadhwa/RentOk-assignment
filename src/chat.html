@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RentOk Chat</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #faf9f6;
+      color: #242321;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    header,
+    form footer,
+    nav,
+    .brand,
+    button {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    header,
+    form footer {
+      justify-content: space-between;
+    }
+    header {
+      padding: 20px 4%;
+      border-bottom: 1px solid #e8e5df;
+    }
+    .brand {
+      font-size: 20px;
+      letter-spacing: -0.8px;
+      font-weight: 750;
+    }
+    .brand span {
+      font-weight: 400;
+      color: #78736c;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      background: #fff;
+      cursor: pointer;
+      border: 1px solid #dfdcd6;
+      border-radius: 24px;
+      padding: 9px 15px;
+      font-size: 14px;
+      font-weight: 500;
+      justify-content: center;
+    }
+    button:hover {
+      background: #f2efea;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+    main {
+      width: min(680px, 92%);
+      margin: auto;
+      min-height: calc(100svh - 90px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 30px 0 10vh;
+    }
+    #intro {
+      text-align: center;
+    }
+    #bot {
+      width: 78px;
+      height: 68px;
+    }
+    h1 {
+      font:
+        500 clamp(36px, 6vw, 54px) / 1.1 Georgia,
+        serif;
+      letter-spacing: -2px;
+      margin: 15px 0 32px;
+    }
+    #composer,
+    dialog {
+      border: 1px solid #dedbd5;
+      background: white;
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow:
+        0 5px 22px #49300b0a,
+        0 2px 4px #49300b06;
+    }
+    #composer:focus-within {
+      border-color: #c2bcb3;
+    }
+    textarea {
+      width: 100%;
+      resize: none;
+      border: 0;
+      outline: none;
+      padding: 4px 5px;
+      min-height: 72px;
+    }
+    footer span,
+    small {
+      color: #706e68;
+      font-size: 13px;
+    }
+    footer span {
+      margin-left: 6px;
+    }
+    .primary {
+      background: #cf4b28;
+      color: white;
+      border: 0;
+      padding: 12px;
+    }
+    .primary:hover {
+      background: #b83d1d;
+    }
+    #send svg {
+      width: 20px;
+      height: 20px;
+    }
+    nav {
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    nav button {
+      background: transparent;
+      font-size: 13px;
+    }
+    #messages article {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 14px 0 24px;
+    }
+    #messages .question {
+      margin-left: auto;
+      width: fit-content;
+      max-width: 85%;
+      background: #efece6;
+      border-radius: 18px;
+      padding: 12px 18px;
+    }
+    #messages > strong {
+      color: #be4524;
+      font-size: 14px;
+    }
+    .reply {
+      white-space: normal;
+      line-height: 1.65;
+    }
+    .reply > :first-child {
+      margin-top: 0;
+    }
+    .reply :is(h1, h2, h3, h4, h5, h6) {
+      font:
+        650 1.12em/1.35 system-ui,
+        sans-serif;
+      letter-spacing: normal;
+      margin: 1.2em 0 0.45em;
+    }
+    .reply :is(p, ul, ol, blockquote) {
+      margin: 0.6em 0;
+    }
+    .reply :is(ul, ol) {
+      padding-left: 1.5em;
+    }
+    .reply li + li {
+      margin-top: 0.35em;
+    }
+    .reply a,
+    .reply li::marker {
+      color: #ad4020;
+    }
+    .reply blockquote {
+      border-left: 3px solid #d9cec5;
+      padding-left: 1em;
+    }
+    .reply code {
+      background: #eeeae3;
+      padding: 0.12em 0.3em;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    .reply pre {
+      overflow: auto;
+      background: #292724;
+      color: #fffaf0;
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .reply pre code {
+      background: transparent;
+      padding: 0;
+    }
+    .reply table {
+      display: block;
+      overflow: auto;
+      border-collapse: collapse;
+    }
+    .reply :is(td, th) {
+      text-align: left;
+      padding: 6px 10px;
+      border: 1px solid #dedbd5;
+    }
+    #messages small {
+      display: block;
+      margin-top: 9px;
+    }
+    #notice,
+    #error {
+      font-size: 14px;
+      color: #9d371b;
+    }
+    #notice:empty,
+    #error:empty {
+      display: none;
+    }
+    dialog {
+      width: min(400px, 92%);
+      padding: 26px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #25221c45;
+    }
+    h2 {
+      margin: 0 0 8px;
+      font-size: 22px;
+    }
+    input {
+      width: 100%;
+      border: 1px solid #ccc;
+      border-radius: 9px;
+      padding: 12px;
+      margin: 18px 0;
+    }
+    dialog footer {
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    dialog .primary {
+      padding: 10px 18px;
+    }
+    [hidden] {
+      display: none;
+    }
+    @media (max-width: 480px) {
+      header {
+        padding: 14px 4%;
+      }
+      button {
+        padding: 8px 11px;
+      }
+      nav {
+        gap: 6px;
+      }
+      .brand {
+        font-size: 18px;
+      }
+      main {
+        min-height: 85svh;
+      }
+    }
+  </style>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 20 20" fill="#cf4b28" aria-hidden="true">
+        <path d="M0 9 10 1l10 8v10h-7v-7H7v7H0Z" /></svg
+      >RentOk <span>Chat</span>
+    </div>
+    <button id="access">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linejoin="round"
+      >
+        <circle cx="8" cy="15" r="5" />
+        <path d="m12 11 9-9m-5 5 3 3m0-6 3 3" /></svg
+      ><span id="account">Add virtual key</span>
+    </button>
+  </header>
+  <main>
+    <section id="intro">
+      <svg id="bot" viewBox="0 0 80 68" aria-hidden="true">
+        <path
+          fill="#e55b35"
+          d="M14 6h52v6h7v7h5v28h-6v7h-7v5H36L22 68v-9h-8v-5H7v-7H2V19h5v-7h7Z"
+        />
+        <path
+          fill="#fff9ef"
+          d="M24 22h6v10h-6zm26 0h6v10h-6zM29 37h5v4h12v-4h5v5h-5v4H34v-4h-5z"
+        />
+      </svg>
+      <h1>How can I help?</h1>
+    </section>
+    <div id="messages" aria-live="polite"></div>
+    <p id="notice" role="status"></p>
+    <form id="composer">
+      <textarea
+        id="prompt"
+        rows="2"
+        aria-label="Message"
+        placeholder="Ask me anything…"
+        required
+        maxlength="30000"
+      ></textarea>
+      <footer>
+        <span id="balance">One question at a time</span
+        ><button class="primary" id="send" aria-label="Send message">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2.3"
+          >
+            <path d="M12 20V4m-7 7 7-7 7 7" />
+          </svg>
+        </button>
+      </footer>
+    </form>
+    <nav aria-label="Example questions">
+      <button>Explain an API</button><button>Write a rent reminder</button
+      ><button>Give me a coding tip</button>
+    </nav>
+  </main>
+  <dialog aria-labelledby="title">
+    <form id="login">
+      <h2 id="title">Your virtual key</h2>
+      <small
+        >Use the rk_ key from your administrator. It stays in this tab until you
+        refresh. Never enter a provider key here.</small
+      >
+      <input
+        id="secret"
+        type="password"
+        placeholder="rk_…"
+        autocomplete="off"
+        aria-label="Virtual key"
+        required
+      />
+      <p id="error" role="alert"></p>
+      <footer>
+        <button id="cancel" type="button">Cancel</button
+        ><button class="primary" id="connect">Connect</button>
+      </footer>
+    </form>
+  </dialog>
+  <script type="module">
+    import MarkdownIt from '/markdown.js';
+    import { replyFormatter } from '/format.js';
+    const formatReply = replyFormatter(MarkdownIt);
+    const $ = (s) => document.querySelector(s);
+    const dialog = $('dialog'),
+      input = $('#prompt'),
+      notice = $('#notice'),
+      secret = $('#secret');
+    let key = '',
+      busy = false;
+    function showUsage(data) {
+      $('#account').textContent = data.user;
+      $('#balance').textContent =
+        data.remaining.toLocaleString() + ' tokens left';
+    }
+    async function usage(token) {
+      const r = await fetch('/usage', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!r.ok)
+        throw Error(
+          r.status === 401
+            ? 'Invalid virtual key.'
+            : 'Unable to check your balance.',
+        );
+      return r.json();
+    }
+    $('#access').onclick = () => {
+      $('#error').textContent = '';
+      dialog.showModal();
+    };
+    $('#cancel').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      secret.value = '';
+      input.focus();
+    };
+    $('#login').onsubmit = async (e) => {
+      e.preventDefault();
+      const token = secret.value.trim();
+      if (!/^rk_[a-f0-9]{64}$/.test(token)) {
+        $('#error').textContent = 'Use the virtual key that starts with rk_.';
+        return;
+      }
+      $('#connect').disabled = true;
+      try {
+        const data = await usage(token);
+        if (!dialog.open) return;
+        if (key && token !== key) {
+          $('#messages').replaceChildren();
+          input.value = '';
+          $('#intro').hidden = $('nav').hidden = false;
+        }
+        key = token;
+        showUsage(data);
+        notice.replaceChildren();
+        dialog.close();
+      } catch (err) {
+        $('#error').textContent = err.message;
+      } finally {
+        $('#connect').disabled = false;
+      }
+    };
+    for (const b of document.querySelectorAll('nav button'))
+      b.onclick = () => {
+        input.value = b.textContent;
+        input.focus();
+      };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        $('#composer').requestSubmit();
+      }
+    };
+    $('#composer').onsubmit = (e) => {
+      e.preventDefault();
+      ask(input.value.trim());
+    };
+    async function ask(prompt, model) {
+      if (!prompt || busy) return;
+      if (!key) {
+        $('#access').click();
+        return;
+      }
+      busy =
+        input.disabled =
+        $('#send').disabled =
+        $('#access').disabled =
+          true;
+      $('nav').hidden = true;
+      notice.textContent = 'Thinking…';
+      try {
+        const r = await fetch('/chat', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + key,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ prompt, model }),
+        });
+        const data = await r.json();
+        if (!r.ok) {
+          notice.textContent =
+            data.message ||
+            {
+              401: 'Check your virtual key.',
+              429: 'Insufficient tokens for this request.',
+              503: 'OpenAI is not configured. Set OPENAI_API_KEY in the server .env file.',
+              502: 'The provider could not answer. Check the server credentials and provider availability.',
+              422: 'The provider declined this request.',
+            }[r.status] ||
+            'Unable to send this message.';
+          if (data.suggested_model) {
+            const retry = document.createElement('button');
+            retry.textContent = 'Switch to ' + data.suggested_model;
+            retry.onclick = () => ask(prompt, data.suggested_model);
+            notice.append(retry);
+          }
+          return;
+        }
+        $('#intro').hidden = true;
+        notice.replaceChildren();
+        const question = document.createElement('article'),
+          answer = document.createElement('article'),
+          meta = document.createElement('small'),
+          name = document.createElement('strong');
+        question.className = 'question';
+        question.textContent = prompt;
+        name.textContent = 'RentOk';
+        meta.textContent =
+          data.model +
+          ' · ' +
+          (data.input_tokens + data.output_tokens) +
+          ' tokens' +
+          (data.truncated ? ' · Output limit reached' : '');
+        const reply = document.createElement('div');
+        reply.className = 'reply';
+        reply.innerHTML = formatReply(data.text);
+        answer.append(reply, meta);
+        $('#messages').append(question, name, answer);
+        input.value = '';
+      } catch {
+        notice.textContent =
+          'Connection lost. Check the gateway before retrying.';
+      } finally {
+        busy =
+          input.disabled =
+          $('#send').disabled =
+          $('#access').disabled =
+            false;
+        input.focus();
+        $('#composer').scrollIntoView({ block: 'nearest' });
+        try {
+          const token = key;
+          const data = await usage(token);
+          if (key === token) showUsage(data);
+        } catch {}
+      }
+    }
+  </script>
+</html>

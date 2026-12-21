@@ -4,21 +4,6 @@ Node.js 24 with built-in HTTP and fetch. Run `npm ci` on a fresh checkout to ins
 
 The server and admin CLI apply pending Drizzle migrations automatically from `drizzle/` when connecting to PostgreSQL. On a fresh checkout, create a dedicated PostgreSQL database and set `DATABASE_URL` in `.env` to its connection string. Use a role with permission to create schemas and tables. Drizzle mappings live in `src/schema.js`. Back up the database before applying future migrations.
 
-## Try the deployed gateway
-
-Open [RentOk Chat](https://rentok-assignment.onrender.com) with your assigned access key. Choose a model below the prompt or leave **Auto** selected for per-request routing. Greyed-out models need server configuration. The available IDs are listed at `GET /models`.
-
-To test a specific model from zsh, enter your hosted access key at the hidden prompt.
-
-```sh
-read -rs 'GATEWAY_KEY?Access key: '
-curl -sS https://rentok-assignment.onrender.com/chat \
-  -H "Authorization: Bearer $GATEWAY_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"gpt-5.4-mini","prompt":"What is an API?","max_output_tokens":128}'
-unset GATEWAY_KEY
-```
-
 ## Gateway design choices
 
 - **Language, framework, datastore and host.** I wrote the gateway in JavaScript on Node.js 24. Its built-in HTTP server handles the routes, and `fetch` calls the providers. A Render web service serves both the API and the chat page. Drizzle ORM and the `pg` driver connect it to PostgreSQL 16 on Render. I chose PostgreSQL because a row lock lets two requests for the same key safely compete for the last available tokens.

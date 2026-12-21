@@ -66,6 +66,8 @@ FROM attempts ORDER BY id DESC LIMIT 20;
 
 With PostgreSQL running and the schema initialized, run `npm run studio` from the project root and open [Drizzle Studio](https://local.drizzle.studio). The local process listens on 127.0.0.1:4983 and uses DATABASE_URL from .env. The gateway can be stopped while inspecting data.
 
+Open **public → user_spending** for one row per user. Match `key_id` to `attempts.key_id`. The `total_spent_usd` column sums estimated charges across all metered attempts. Unresolved holds reduce available tokens and are shown separately. Refresh to see new activity.
+
 Open **users** for names and token caps, **attempts** for generation history, or **balances** for per-user totals. Remaining tokens are cap minus used and held. Divide cost or cost_nusd by 1,000,000,000 to get USD. Empty tables are expected until you issue keys and send requests.
 
 Studio can edit the database. Keep it local, use the admin CLI to issue keys, and stop Studio with Ctrl+C in its terminal when done.

@@ -285,3 +285,34 @@ test('chat page serves only the UI and checks configured providers per request',
   ).slice(0, 1);
   assert.equal((await (await chat()).json()).text, 'hi');
 });
+
+test('user spending includes idle keys and totals metered attempts independently of holds', async (t) => {
+  const { Client } = await import('pg');
+  const db = await openStore(testUrl);
+  const client = new Client({ connectionString: testUrl });
+  await client.connect();
+  t.after(() => Promise.all([client.end(), db.close()]));
+  const id = await db.authenticate(await db.issue('spending-test', 100));
+  const idle = await db.authenticate(await db.issue('idle-test', 100));
+  for (const cost of [90000, 12345]) {
+    const attempt = await db.reserve(id, String(cost), 'test', 36);
+    await db.finish(attempt, 'ok', { input: 12, output: 18, cost });
+  }
+  await db.reserve(id, 'pending', 'test', 25);
+  const { rows } = await client.query(
+    'SELECT * FROM user_spending WHERE key_id IN ($1,$2) ORDER BY key_id',
+    [id, idle],
+  );
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], {
+    username: 'spending-test',
+    key_id: id,
+    total_spent_usd: '0.000102345',
+    tokens_used: '60',
+    tokens_remaining: '15',
+    tokens_on_hold: '25',
+    token_budget: '100',
+  });
+  assert.equal(rows[1].total_spent_usd, '0.000000000');
+  assert.equal(rows[1].tokens_remaining, '100');
+});

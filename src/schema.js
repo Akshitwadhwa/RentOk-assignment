@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  numeric,
   pgTable,
   pgView,
   serial,
@@ -52,4 +53,14 @@ export const balances = pgView('balances', {
   used: amount('used'),
   held: amount('held'),
   cost: amount('cost'),
+}).existing();
+
+export const userSpending = pgView('user_spending', {
+  username: text(),
+  keyId: integer('key_id'),
+  totalSpentUsd: numeric('total_spent_usd'),
+  tokensUsed: amount('tokens_used'),
+  tokensRemaining: amount('tokens_remaining'),
+  tokensOnHold: amount('tokens_on_hold'),
+  tokenBudget: amount('token_budget'),
 }).existing();

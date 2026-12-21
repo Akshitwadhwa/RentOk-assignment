@@ -56,20 +56,4 @@ Open **users** for names and token caps, **attempts** for generation history, or
 
 Studio can edit the database. Keep it local, use the admin CLI to issue keys, and stop Studio with Ctrl+C in its terminal when done.
 
-## Deploy to Render
 
-The [Blueprint](./render.yaml) provisions a Node.js web service and PostgreSQL 16 in Singapore. Review [free plan limits](https://render.com/docs/free) before deploying. Free databases expire after 30 days.
-
-1. In Render, create a Blueprint from the private GitHub repository and select the main branch. Grant Render access to this repository.
-2. Enter the OpenAI and Gemini credentials when prompted. Render supplies the internal database URL and port. The server applies migrations on startup.
-3. Check the service URL at `/health` and open `/` for the chatbot. The new database starts empty. Local users, virtual keys and usage history stay on your machine.
-4. To issue a hosted key from your Mac or inspect hosted data with Drizzle Studio, allow only your current IP in the Render database's Networking settings. Use the external database URL with TLS in a separate terminal session. In zsh:
-
-```sh
-read -rs 'DATABASE_URL?Render external database URL: '
-export DATABASE_URL
-npm run admin -- issue evaluator 10000
-npm run studio
-```
-
-Save the displayed virtual key privately and use it to test the deployed chatbot. Stop Studio with Ctrl+C and run `unset DATABASE_URL` when done. Remove the external access rule afterwards. Keep Studio off the public web service.

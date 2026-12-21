@@ -19,29 +19,21 @@ function isTimeout(error) {
 // Compare the same number of tokens. The two models may generate different answers.
 function compareRates(from, to) {
   const dollars = (n) => '$' + (n / 1000).toFixed(2);
-  const describe = (kind) => {
+  const change = (kind) => {
     const oldRate = from.rates[kind],
       newRate = to.rates[kind];
-    const change = Math.abs(((newRate - oldRate) / oldRate) * 100).toFixed(1);
-    return (
-      dollars(oldRate) +
-      ' → ' +
-      dollars(newRate) +
-      (newRate === oldRate
-        ? ' (same)'
-        : ' (' + change + '% ' + (newRate < oldRate ? 'less' : 'more') + ')')
-    );
+    if (newRate === oldRate) return 'same';
+    const percent = Math.abs(((newRate - oldRate) / oldRate) * 100).toFixed(1);
+    return percent + '% ' + (newRate < oldRate ? 'less' : 'more');
   };
-  return (
-    from.model +
-    ' → ' +
-    to.model +
-    ' · USD per million tokens\nInput ' +
-    describe('input') +
-    ' · Output ' +
-    describe('output') +
-    '\nActual token counts and total cost may differ.'
-  );
+  const describe = (kind) =>
+    dollars(from.rates[kind]) + ' → ' + dollars(to.rates[kind]) + ' (' + change(kind) + ')';
+  const models = from.model + ' → ' + to.model;
+  return {
+    rate_comparison: models + ' · USD per million tokens\nInput ' + describe('input') +
+      ' · Output ' + describe('output') + '\nActual token counts and total cost may differ.',
+    price_change: models + '\nInput price: ' + change('input') + ' · Output price: ' + change('output'),
+  };
 }
 
 async function timeoutResponse(
@@ -96,7 +88,7 @@ async function timeoutResponse(
       ...info,
       remaining_tokens: remaining,
       suggested_model: alternative.model,
-      rate_comparison: compareRates(route, alternative),
+      ...compareRates(route, alternative),
       message:
         message +
         ' Would you like to switch to ' +
@@ -171,9 +163,7 @@ async function complete(store, routes, id, prompt, limit, model) {
         request_id: requestId,
         model: route.model,
         routing_reason: route === selected[0] ? reason : 'Auto · Provider fallback',
-        ...(route !== selected[0] && {
-          rate_comparison: compareRates(selected[0], route),
-        }),
+        ...(route !== selected[0] && compareRates(selected[0], route)),
         text,
         truncated,
         input_tokens: usage.input,
@@ -192,7 +182,8 @@ async function handle(req, store, source) {
     const routes = typeof source === 'function' ? source() : source;
     return [200, { models: routes.map((route) => route.model) }];
   }
-  if (!['GET /usage', 'POST /chat'].includes(path))
+  const chatView = path === 'POST /chat?view=chat';
+  if (!chatView && !['GET /usage', 'GET /account', 'POST /chat'].includes(path))
     return [404, { error: 'not_found' }];
   const key = /^Bearer (rk_[a-f0-9]{64})$/i.exec(
     req.headers.authorization ?? '',
@@ -200,6 +191,7 @@ async function handle(req, store, source) {
   const id = key && (await store.authenticate(key));
   if (!id) return [401, { error: 'invalid_key' }];
   if (path === 'GET /usage') return [200, await store.usage(id)];
+  if (path === 'GET /account') return [200, { user: (await store.usage(id)).user }];
 
   let body = '';
   req.setEncoding('utf8');
@@ -224,14 +216,25 @@ async function handle(req, store, source) {
     return [
       400,
       {
-        error:
+        error: chatView ? 'invalid_prompt' :
           'Provide a nonempty prompt and max_output_tokens between 16 and 4096',
       },
     ];
   }
   const routes = typeof source === 'function' ? source() : source;
   if (!routes.length) return [503, { error: 'provider_not_configured' }];
-  return complete(store, routes, id, prompt, limit, model);
+  const result = await complete(store, routes, id, prompt, limit, model);
+  if (!chatView) return result;
+  const [status, reply] = result;
+  return [status, {
+    text: reply.text,
+    model: reply.model,
+    routing_reason: reply.routing_reason,
+    truncated: reply.truncated,
+    error: reply.error,
+    suggested_model: reply.suggested_model,
+    price_change: reply.price_change,
+  }];
 }
 
 const page = readFileSync(new URL('./chat.html', import.meta.url));

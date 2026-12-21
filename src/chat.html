@@ -112,7 +112,6 @@
       padding: 4px 5px;
       min-height: 72px;
     }
-    footer span,
     small {
       color: #706e68;
       font-size: 13px;
@@ -133,16 +132,9 @@
       margin-left: auto;
     }
     @media (max-width: 480px) {
-      #balance {
-        order: -1;
-        width: 100%;
-      }
       #model {
         max-width: calc(100% - 56px);
       }
-    }
-    footer span {
-      margin-left: 6px;
     }
     .primary {
       background: #cf4b28;
@@ -363,8 +355,7 @@
             Gemini 3.1 Flash-Lite
           </option>
         </select>
-        <span id="balance"></span
-        ><button class="primary" id="send" aria-label="Send message">
+        <button class="primary" id="send" aria-label="Send message">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -434,20 +425,15 @@
     }
     loadModels();
     picker.onchange = () => notice.replaceChildren();
-    function showUsage(data) {
-      $('#account').textContent = data.user;
-      $('#balance').textContent =
-        data.remaining.toLocaleString() + ' tokens left';
-    }
-    async function usage(token) {
-      const r = await fetch('/usage', {
+    async function account(token) {
+      const r = await fetch('/account', {
         headers: { Authorization: 'Bearer ' + token },
       });
       if (!r.ok)
         throw Error(
           r.status === 401
             ? 'This key was not recognized. Check with your administrator.'
-            : 'Unable to check your balance.',
+            : 'Unable to verify your key. Please try again.',
         );
       return r.json();
     }
@@ -470,7 +456,7 @@
       }
       $('#connect').disabled = true;
       try {
-        const data = await usage(token);
+        const data = await account(token);
         if (!dialog.open) return;
         if (key && token !== key) {
           picker.value = '';
@@ -479,7 +465,7 @@
           $('#intro').hidden = $('nav').hidden = false;
         }
         key = token;
-        showUsage(data);
+        $('#account').textContent = data.user;
         notice.replaceChildren();
         dialog.close();
       } catch (err) {
@@ -524,7 +510,7 @@
       $('nav').hidden = true;
       notice.textContent = 'Thinking…';
       try {
-        const r = await fetch('/chat', {
+        const r = await fetch('/chat?view=chat', {
           method: 'POST',
           headers: {
             Authorization: 'Bearer ' + key,
@@ -535,16 +521,18 @@
         const data = await r.json();
         if (!r.ok) {
           notice.textContent =
-            data.message ||
             {
               400:
                 data.error === 'unsupported_model'
                   ? 'Model unavailable. Choose another model or refresh the page.'
                   : 'Check your message and try again.',
               401: 'Check your personal access key.',
-              429: 'Insufficient tokens for this request.',
+              429: 'This request exceeds your limit. Contact your administrator.',
               503: 'Chat is not configured yet. Please contact your administrator.',
               502: 'The provider could not answer. Please try again later.',
+              504: data.suggested_model
+                ? 'The model timed out. You can try the other model.'
+                : 'The model timed out. Please try again later.',
               422: 'The provider declined this request.',
             }[r.status] ||
             'Unable to send this message.';
@@ -555,7 +543,7 @@
               picker.value = data.suggested_model;
               ask(prompt, data.suggested_model);
             };
-            notice.append(comparison(data.rate_comparison), retry);
+            notice.append(comparison(data.price_change), retry);
           }
           return;
         }
@@ -572,16 +560,13 @@
           data.routing_reason +
           ' · ' +
           data.model +
-          ' · ' +
-          (data.input_tokens + data.output_tokens) +
-          ' tokens' +
           (data.truncated ? ' · Output limit reached' : '');
         const reply = document.createElement('div');
         reply.className = 'reply';
         reply.innerHTML = formatReply(data.text);
-        if (data.rate_comparison) {
+        if (data.price_change) {
           answer.append(
-            comparison('Switched automatically. ' + data.rate_comparison),
+            comparison('Switched automatically. ' + data.price_change),
           );
         }
         answer.append(reply, meta);
@@ -599,11 +584,6 @@
             false;
         input.focus();
         $('#composer').scrollIntoView({ block: 'nearest' });
-        try {
-          const token = key;
-          const data = await usage(token);
-          if (key === token) showUsage(data);
-        } catch {}
       }
     }
   </script>

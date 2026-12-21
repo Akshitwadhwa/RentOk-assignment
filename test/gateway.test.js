@@ -76,7 +76,7 @@ async function setup(t, cap, primary, secondary) {
       'http://127.0.0.1:' + server.address().port + path,
       {
         headers: { Authorization: 'Bearer ' + token },
-        ...(path === '/chat' && {
+        ...((path === '/chat' || path === '/chat?view=chat') && {
           method: 'POST',
           body: JSON.stringify({
             prompt,
@@ -305,6 +305,9 @@ test('chat page serves only the UI and checks configured providers per request',
   assert.deepEqual(await models(), { models: [] });
   assert.match(page, /Enter the personal key your administrator gave you/);
   assert.doesNotMatch(page, /virtual key/i);
+  assert.match(page, /fetch\('\/account'/);
+  assert.match(page, /fetch\('\/chat\?view=chat'/);
+  assert.doesNotMatch(page, /tokens left|input_tokens|output_tokens|data\.remaining|data\.message|fetch\('\/usage'/i);
   assert.equal((await fetch(base + '/.env')).status, 404);
   const chat = () =>
     fetch(base + '/chat', {
@@ -383,4 +386,36 @@ test('Auto retries a rejected economy request on the capable provider', async (t
   assert.match(data.rate_comparison, /200.0% more/);
   assert.equal(calls.length, 4);
   assert.equal((await request('/usage')).data.remaining, 14);
+});
+
+test('chat sign-in, replies and limit errors keep usage in the metered API', async (t) => {
+  const { request } = await setup(t, 20, success);
+  assert.deepEqual((await request('/account')).data, { user: t.name });
+  assert.equal((await request('/account', 'bad')).status, 401);
+  const view = '/chat?view=chat';
+  const reply = await request(view);
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.data, {
+    text: 'hi', model: 'gpt-5.4-mini', truncated: false,
+    routing_reason: 'Auto · Complex or unclear task',
+  });
+  assert.deepEqual(await request(view), {
+    status: 429, data: { error: 'token_budget_exceeded' },
+  });
+  assert.equal((await request('/usage')).data.used, 7);
+});
+
+test('chat timeouts offer a switch without exposing reservations or balances', async (t) => {
+  const { request, db } = await setup(t, 41, () => new Response(null, { status: 504 }));
+  const view = '/chat?view=chat';
+  const first = await request(view);
+  assert.equal(first.status, 504);
+  assert.equal(first.data.suggested_model, 'gemini-3.1-flash-lite');
+  assert.match(first.data.price_change, /66.7% less/);
+  assert.doesNotMatch(JSON.stringify(first.data), /tokens|reservation|remaining|balance/i);
+  await db.setCap(t.name, 40);
+  const next = await request(view);
+  assert.deepEqual(next, {
+    status: 504, data: { error: 'provider_timeout', model: 'gpt-5.4-mini' },
+  });
 });

@@ -1,7 +1,7 @@
 # RentOk LLM Gateway
 ## Design decisions and trade-offs
 
-I built a Node.js gateway and a simple chat page where each user signs in with a personal access key. I can set a lifetime token cap for each key and check the total estimated spend in Drizzle Studio. The gateway keeps provider credentials on the server, checks the balance before generation and logs usage in PostgreSQL. Users can also check their own balance through `GET /usage`.
+I built a Node.js gateway and a simple chat page where each user signs in with a personal access key. I can set a lifetime token cap for each key and check the total estimated spend in Drizzle Studio. The gateway keeps provider credentials on the server, checks the balance before generation and logs usage in PostgreSQL. The chat gives a plain limit message when a request exceeds its budget. Detailed usage is available through the authenticated `GET /usage` API.
 
 **Deployment status** — [RentOk Chat](https://rentok-assignment.onrender.com) runs on Render with PostgreSQL 16. The hosted database records a successful GPT-5.4 mini response. I deployed with OpenAI only and left Gemini for later. I tested both directions of the switch with simulated provider responses. A live Gemini test still requires `GEMINI_API_KEY` on Render.
 
@@ -93,7 +93,7 @@ Each count and generation call has a separate 20-second timeout. With both provi
 | What happens | What the gateway does |
 |---|---|
 | The first provider rate-limits an Auto request | Releases the reservation, counts the prompt with the other provider and tries it once if the balance covers it. |
-| A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The chat shows the alternative’s token reservation and a switch button. The gateway rechecks the balance when the user accepts. |
+| A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The chat shows the relative input and output prices and a switch button. The gateway rechecks the balance when the user accepts. |
 | The caller explicitly selects a model | Uses only that model for generation unless the caller submits another request. |
 | The provider explicitly refuses the prompt | Stops and returns `422`. |
 | The key cannot cover a reservation | Returns `429` before starting that generation. |

@@ -300,6 +300,9 @@ test('chat page serves only the UI and checks configured providers per request',
   const base = 'http://127.0.0.1:' + server.address().port;
   const page = await (await fetch(base)).text();
   assert.match(page, /Enter your key/);
+  assert.match(page, /select id="model"/);
+  const models = async () => (await fetch(base + '/models')).json();
+  assert.deepEqual(await models(), { models: [] });
   assert.match(page, /Enter the personal key your administrator gave you/);
   assert.doesNotMatch(page, /virtual key/i);
   assert.equal((await fetch(base + '/.env')).status, 404);
@@ -315,6 +318,7 @@ test('chat page serves only the UI and checks configured providers per request',
       ? Response.json({ input_tokens: 4 })
       : success(),
   ).slice(0, 1);
+  assert.deepEqual(await models(), { models: ['gpt-5.4-mini'] });
   assert.equal((await (await chat()).json()).text, 'hi');
 });
 

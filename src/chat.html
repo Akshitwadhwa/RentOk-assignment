@@ -117,6 +117,30 @@
       color: #706e68;
       font-size: 13px;
     }
+    #composer footer {
+      flex-wrap: wrap;
+    }
+    #model {
+      max-width: 100%;
+      background: #faf9f6;
+      border: 1px solid #dedbd5;
+      border-radius: 18px;
+      font: 500 14px system-ui;
+      color: #383531;
+      padding: 7px 10px;
+    }
+    #send {
+      margin-left: auto;
+    }
+    @media (max-width: 480px) {
+      #balance {
+        order: -1;
+        width: 100%;
+      }
+      #model {
+        max-width: calc(100% - 56px);
+      }
+    }
     footer span {
       margin-left: 6px;
     }
@@ -332,7 +356,14 @@
         maxlength="30000"
       ></textarea>
       <footer>
-        <span id="balance">One question at a time</span
+        <select id="model" aria-label="Choose a model">
+          <option value="">Auto</option>
+          <option value="gpt-5.4-mini" disabled>GPT-5.4 mini</option>
+          <option value="gemini-3.1-flash-lite" disabled>
+            Gemini 3.1 Flash-Lite
+          </option>
+        </select>
+        <span id="balance"></span
         ><button class="primary" id="send" aria-label="Send message">
           <svg
             viewBox="0 0 24 24"
@@ -386,6 +417,23 @@
       secret = $('#secret');
     let key = '',
       busy = false;
+    const picker = $('#model');
+    async function loadModels() {
+      try {
+        const response = await fetch('/models');
+        if (!response.ok) throw new Error();
+        const { models } = await response.json();
+        for (const option of picker.options) {
+          if (!option.value) continue;
+          option.disabled = !models.includes(option.value);
+          if (option.disabled) option.textContent += ' (unavailable)';
+        }
+      } catch {
+        picker.options[0].textContent = 'Auto (list unavailable)';
+      }
+    }
+    loadModels();
+    picker.onchange = () => notice.replaceChildren();
     function showUsage(data) {
       $('#account').textContent = data.user;
       $('#balance').textContent =
@@ -425,6 +473,7 @@
         const data = await usage(token);
         if (!dialog.open) return;
         if (key && token !== key) {
+          picker.value = '';
           $('#messages').replaceChildren();
           input.value = '';
           $('#intro').hidden = $('nav').hidden = false;
@@ -452,7 +501,7 @@
     };
     $('#composer').onsubmit = (e) => {
       e.preventDefault();
-      ask(input.value.trim());
+      ask(input.value.trim(), picker.value || undefined);
     };
     function comparison(text) {
       const note = document.createElement('span');
@@ -467,6 +516,7 @@
         return;
       }
       busy =
+        picker.disabled =
         input.disabled =
         $('#send').disabled =
         $('#access').disabled =
@@ -487,6 +537,10 @@
           notice.textContent =
             data.message ||
             {
+              400:
+                data.error === 'unsupported_model'
+                  ? 'Model unavailable. Choose another model or refresh the page.'
+                  : 'Check your message and try again.',
               401: 'Check your personal access key.',
               429: 'Insufficient tokens for this request.',
               503: 'Chat is not configured yet. Please contact your administrator.',
@@ -497,7 +551,10 @@
           if (data.suggested_model) {
             const retry = document.createElement('button');
             retry.textContent = 'Switch to ' + data.suggested_model;
-            retry.onclick = () => ask(prompt, data.suggested_model);
+            retry.onclick = () => {
+              picker.value = data.suggested_model;
+              ask(prompt, data.suggested_model);
+            };
             notice.append(comparison(data.rate_comparison), retry);
           }
           return;
@@ -533,6 +590,7 @@
           'Connection lost. Check the gateway before retrying.';
       } finally {
         busy =
+          picker.disabled =
           input.disabled =
           $('#send').disabled =
           $('#access').disabled =

@@ -60,9 +60,6 @@ I verified this in [the PostgreSQL concurrency test](./test/gateway.test.js). I 
 #### Why did I choose Drizzle ORM over raw SQL?
 
 When I change Rahul’s budget, I only need to find his account and update one field. I could write that in a single line of SQL. What made me pick Drizzle was how often I use the same tables and columns across the gateway. I define them once in [schema.js](./src/schema.js) and reuse them when I issue a key, check a balance or record usage.
-
-For example, I can refer to `users.keyHash` in JavaScript and Drizzle maps it to `key_hash` in PostgreSQL. It also passes values like Rahul’s username and token cap as query parameters. With raw SQL, I’d write the placeholders and keep track of which value goes where myself.
-
 The trade-off is an extra dependency and another API to learn. I still need to understand how PostgreSQL handles locks and transactions. For example, Drizzle lets me write `.for('update')`, but I still have to decide which row to lock and when to check the balance. For the `balances` view, I kept the calculation in [SQL](./drizzle/0000_gateway.sql) because I find it easier to see how the totals are added up.
 
 To answer “How much has this key spent?”, I open [user_spending](./drizzle/0001_user_spending.sql) in Drizzle Studio. Each row shows the username, numeric key ID, total estimated USD spend, token cap, tokens used, tokens on hold and remaining balance. It includes users with zero requests. I can match the ID to `attempts.key_id` to inspect individual charges without exposing the original key. I run Studio locally because it can edit the database.
@@ -75,7 +72,9 @@ I return one complete response and save usage before sending it. Streaming would
 
 ### 5. When should the gateway switch models?
 
-I use GPT-5.4 mini by default. An API caller can specify a configured model. I don’t score a prompt’s difficulty or automatically send short questions to Gemini. A short debugging question can be harder than a long formatting task. I’d want to compare answer quality on a set of real tasks before trusting a routing rule.
+I added a model picker so Rahul can decide which provider handles his prompt. **Auto** starts with GPT-5.4 mini and allows fallback. Selecting a model sends its ID with the request and keeps generation on that model. The choice stays active until Rahul changes it, switches accounts or refreshes the page. The trade-off is that a provider failure can require a manual retry. The chat uses `GET /models` to enable the models configured on the server.
+
+I don’t score a prompt’s difficulty or automatically send short questions to Gemini. A short debugging question can be harder than a long formatting task. I’d want to compare answer quality on a set of real tasks before trusting a routing rule.
 
 Each count and generation call has a separate 20-second timeout. With both providers configured, I allow one automatic fallback on ordinary provider errors. Retrying the same rate-limited provider could just repeat the failure. A timeout is different because the caller may already have incurred a charge, so I ask before starting another generation.
 
@@ -87,7 +86,7 @@ Each count and generation call has a separate 20-second timeout. With both provi
 | The provider explicitly refuses the prompt | Stops and returns `422`. |
 | The key cannot cover a reservation | Returns `429` before starting that generation. |
 
-If there’s no configured alternative, the gateway cannot offer a switch. If all available routes fail without a timeout or refusal, the gateway returns `502`. A count timeout happens before a reservation. A generation timeout leaves the reservation on hold.
+If there’s no configured alternative, the gateway cannot offer a switch. If all available routes fail without a timeout or refusal, the gateway returns `502`. A count timeout happens before a reservation. A generation timeout leaves the reservation on hold. Server errors and missing usage can also leave an uncertain charge. If I try a second provider, I require enough available tokens for a separate reservation.
 
 Switching can keep the service available, but the answer may differ. Even checking whether a switch is affordable can send the prompt to the second provider for token counting before the caller agrees to another generation.
 
@@ -112,11 +111,15 @@ For Rahul’s GPT request, the calculation is `(12 × 0.75 + 18 × 4.50) ÷ 1,00
 
 Releasing the hold immediately lets Rahul try again, but he could spend the same tokens twice. Keeping it protects the cap, but repeated timeouts could leave him with no available balance even if he received no answers. I currently keep the hold and show it separately in `GET /usage`. Estimated spend excludes unresolved attempts.
 
-## What I left out and what I’d do next
+## What I left out
 
-I started from an empty directory and built a minimal chat page to test the backend. The admin command and Drizzle Studio cover key management and inspection for this version. I skipped a custom dashboard, semantic caching and automatic model selection by task because I wanted to verify the budget and failure cases first.
+I started from an empty directory and built a minimal chat page where users can enter their key and send a prompt. I left out a custom admin dashboard because I could already issue keys and change token caps from the CLI, then check each key’s spend in Drizzle Studio. That gave me time to test what happens when two requests compete for the last tokens or a provider times out. I deferred semantic caching because reusing an answer for a similar question could give someone the wrong information. I left task-based routing for a future quality evaluation.
 
-With another week, I’d prioritize three things.
+## What I’d build next
+
+My next admin feature would be a dashboard for managing customer keys. Today, if Rahul asks why his request was rejected, I open Drizzle Studio to check his balance and switch to the CLI if I need to adjust his cap. In the dashboard, I’d look up Rahul and see his cap, tokens used, tokens on hold, remaining balance and estimated spend together. I could open his recent attempts to see which model ran and whether it timed out, then change his cap if appropriate. I’d also be able to issue a new customer’s key from the same admin-only page.
+
+With another week, I’d also work on three backend issues.
 
 1. **Resolve uncertain charges.** A crash can leave a reservation pending indefinitely. I’d compare stale attempts with provider records where available and flag the rest for manual review.
 2. **Protect the provider accounts.** I’d add key rotation and rate limits on token-count requests. A caller can currently trigger repeated counts without completing a generation.

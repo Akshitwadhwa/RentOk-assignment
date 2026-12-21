@@ -4,6 +4,21 @@ Node.js 24 with built-in HTTP and fetch. Run `npm ci` on a fresh checkout to ins
 
 The server and admin CLI apply pending Drizzle migrations automatically from `drizzle/` when connecting to PostgreSQL. On a fresh checkout, create a dedicated PostgreSQL database and set `DATABASE_URL` in `.env` to its connection string. Use a role with permission to create schemas and tables. Drizzle mappings live in `src/schema.js`. Back up the database before applying future migrations.
 
+## Try the deployed gateway
+
+Open [RentOk Chat](https://rentok-assignment.onrender.com) with your assigned access key. Choose a model below the prompt or leave **Auto** selected for OpenAI with fallback when configured. Greyed-out models need server configuration. The available IDs are listed at `GET /models`.
+
+To test a specific model from zsh, enter your hosted access key at the hidden prompt.
+
+```sh
+read -rs 'GATEWAY_KEY?Access key: '
+curl -sS https://rentok-assignment.onrender.com/chat \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"gpt-5.4-mini","prompt":"What is an API?","max_output_tokens":128}'
+unset GATEWAY_KEY
+```
+
 ## Run locally
 
 This workspace has a private PostgreSQL 16 cluster in ignored `data/pg` on 127.0.0.1:55432. It starts manually. After a restart, run `pg_ctl -D data/pg -l data/pg.log start` from the project root. Stop it with `pg_ctl -D data/pg stop`. The cluster and credentials are local to this workspace.

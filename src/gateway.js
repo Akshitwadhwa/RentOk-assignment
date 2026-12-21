@@ -187,6 +187,10 @@ async function complete(store, routes, id, prompt, limit, model) {
 async function handle(req, store, source) {
   const path = req.method + ' ' + req.url;
   if (path === 'GET /health') return [200, { ok: true }];
+  if (path === 'GET /models') {
+    const routes = typeof source === 'function' ? source() : source;
+    return [200, { models: routes.map((route) => route.model) }];
+  }
   if (!['GET /usage', 'POST /chat'].includes(path))
     return [404, { error: 'not_found' }];
   const key = /^Bearer (rk_[a-f0-9]{64})$/i.exec(

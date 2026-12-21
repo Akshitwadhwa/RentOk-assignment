@@ -1,11 +1,23 @@
 # RentOk LLM Gateway
 ## Design decisions and trade-offs
 
-I built a small HTTP service that lets people use OpenAI and Gemini through a private virtual key. As the administrator, I can give each person a token budget and see how much they’ve spent. The gateway keeps the provider credentials on the server, checks the budget before generation and records usage in PostgreSQL. Users can check their own balance through `GET /usage`.
+I built a Node.js gateway and a simple chat page where each user signs in with a personal access key. I can set a lifetime token cap for each key and check the total estimated spend in Drizzle Studio. The gateway keeps provider credentials on the server, checks the balance before generation and logs usage in PostgreSQL. Users can also check their own balance through `GET /usage`.
 
-**Project status** — The backend runs locally. I tested the budget and fallback logic against PostgreSQL with simulated provider responses. Live provider verification and deployment are still pending.
+**Deployment status** — [RentOk Chat](https://rentok-assignment.onrender.com) runs on Render with PostgreSQL 16. The hosted database records a successful GPT-5.4 mini response. I deployed with OpenAI only and left Gemini for later. I tested both directions of the switch with simulated provider responses. A live Gemini test still requires `GEMINI_API_KEY` on Render.
 
 ## How one request works
+
+```text
+Chat page or API client
+  ↓ POST /chat with the user's key
+Node.js gateway → PostgreSQL checks the key and available balance
+  ↓
+Provider counts the prompt → PostgreSQL reserves input + maximum output
+  ↓
+Provider generates the answer → PostgreSQL records usage and releases unused tokens
+  ↓
+Client receives the answer, model, token counts and estimated cost
+```
 
 Suppose I give Rahul **10,000 tokens**. He sends his first prompt and asks for a short answer. Here’s what happens between sending the request and seeing his balance change.
 
@@ -43,6 +55,8 @@ SQLite was easy to run locally and already protected the budget by serializing w
 
 **What if two requests arrive at the same time?** Suppose Rahul has 50 tokens left and both requests need 36. The first transaction locks his row with `SELECT FOR UPDATE`, checks the balance and records its reservation. The second waits for that lock, then reads the updated balance in a separate query at `READ COMMITTED`. It sees 14 tokens left and returns `429`. Priya’s requests can still reserve tokens against her own row.
 
+I verified this in [the PostgreSQL concurrency test](./test/gateway.test.js). I sent 12 simultaneous reservation attempts across two connection pools. Each needed all 100 available tokens. Exactly one succeeded and the other 11 were denied. The lock lasts only through the balance check and reservation. If two requests both fit, both can generate answers concurrently.
+
 #### Why did I choose Drizzle ORM over raw SQL?
 
 When I change Rahul’s budget, I only need to find his account and update one field. I could write that in a single line of SQL. What made me pick Drizzle was how often I use the same tables and columns across the gateway. I define them once in [schema.js](./src/schema.js) and reuse them when I issue a key, check a balance or record usage.
@@ -51,7 +65,7 @@ For example, I can refer to `users.keyHash` in JavaScript and Drizzle maps it to
 
 The trade-off is an extra dependency and another API to learn. I still need to understand how PostgreSQL handles locks and transactions. For example, Drizzle lets me write `.for('update')`, but I still have to decide which row to lock and when to check the balance. For the `balances` view, I kept the calculation in [SQL](./drizzle/0000_gateway.sql) because I find it easier to see how the totals are added up.
 
-I use Drizzle Studio to inspect the `users` and `attempts` tables and the `balances` view. Studio gives me direct editing access, so I keep it local.
+To answer “How much has this key spent?”, I open [user_spending](./drizzle/0001_user_spending.sql) in Drizzle Studio. Each row shows the username, numeric key ID, total estimated USD spend, token cap, tokens used, tokens on hold and remaining balance. It includes users with zero requests. I can match the ID to `attempts.key_id` to inspect individual charges without exposing the original key. I run Studio locally because it can edit the database.
 
 ### 4. Why Node.js and non-streaming responses?
 
@@ -61,15 +75,19 @@ I return one complete response and save usage before sending it. Streaming would
 
 ### 5. When should the gateway switch models?
 
-OpenAI is the default. Each token count and generation call has its own 20-second timeout. I handle failures differently depending on what the gateway knows about the first attempt.
+I use GPT-5.4 mini by default. An API caller can specify a configured model. I don’t score a prompt’s difficulty or automatically send short questions to Gemini. A short debugging question can be harder than a long formatting task. I’d want to compare answer quality on a set of real tasks before trusting a routing rule.
+
+Each count and generation call has a separate 20-second timeout. With both providers configured, I allow one automatic fallback on ordinary provider errors. Retrying the same rate-limited provider could just repeat the failure. A timeout is different because the caller may already have incurred a charge, so I ask before starting another generation.
 
 | What happens | What the gateway does |
 |---|---|
-| OpenAI rejects a request because of a provider rate limit | Releases the reservation and tries Gemini once if the shared balance covers it. |
-| A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The caller can resend the request with that model. |
+| OpenAI rejects a request because of a provider rate limit | For a default request, releases the reservation, counts the prompt with Gemini and tries it once if the balance covers it. |
+| A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The chat shows the alternative’s token reservation and a switch button. The gateway rechecks the balance when the user accepts. |
 | The caller explicitly selects a model | Uses only that model for generation unless the caller submits another request. |
 | The provider explicitly refuses the prompt | Stops and returns `422`. |
 | The key cannot cover a reservation | Returns `429` before starting that generation. |
+
+If there’s no configured alternative, the gateway cannot offer a switch. If all available routes fail without a timeout or refusal, the gateway returns `502`. A count timeout happens before a reservation. A generation timeout leaves the reservation on hold.
 
 Switching can keep the service available, but the answer may differ. Even checking whether a switch is affordable can send the prompt to the second provider for token counting before the caller agrees to another generation.
 
@@ -82,6 +100,10 @@ I multiply the actual input and output counts by their respective rates, add the
 | [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | $0.75 | $4.50 | $0.000090 |
 | [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing) | $0.25 | $1.50 | $0.000030 |
 
+**What changes when I switch?** At these rates, Gemini costs 66.7% less per input token and 66.7% less per output token. The chat compares both rates before a suggested switch and after an automatic fallback. It doesn’t promise a cheaper final bill. Each model counts the prompt separately and may produce a different length answer.
+
+For example, suppose GPT counts 12 input tokens and Gemini counts 15 for the same prompt. At a 24-token output limit I need 36 available tokens for GPT or 39 for Gemini. With 37 available, only GPT fits, even though Gemini has the lower price. I only count the provider being considered, and I charge actual usage once it reports back. The gateway doesn’t run both models to compare costs.
+
 For Rahul’s GPT request, the calculation is `(12 × 0.75 + 18 × 4.50) ÷ 1,000,000 = $0.000090`. At an illustrative ₹90 per dollar, that comes to **₹0.0081**. The gateway reports USD and stores costs in billionths of a dollar so small charges add up without rounding each request to zero. It doesn’t fetch exchange rates or account for free tiers, caching discounts or negotiated prices.
 
 ## The decision I’m least confident about
@@ -92,7 +114,7 @@ Releasing the hold immediately lets Rahul try again, but he could spend the same
 
 ## What I left out and what I’d do next
 
-I started from an empty directory and focused on the backend and added a minimal chat page for testing. The admin command and Drizzle Studio cover key management and inspection for this version. I skipped a custom dashboard, semantic caching and automatic model selection by task because I wanted to verify the budget and failure cases first.
+I started from an empty directory and built a minimal chat page to test the backend. The admin command and Drizzle Studio cover key management and inspection for this version. I skipped a custom dashboard, semantic caching and automatic model selection by task because I wanted to verify the budget and failure cases first.
 
 With another week, I’d prioritize three things.
 

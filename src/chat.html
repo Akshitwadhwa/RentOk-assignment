@@ -226,6 +226,16 @@
       font-size: 14px;
       color: #9d371b;
     }
+    .comparison {
+      display: block;
+      margin: 10px 0;
+      padding: 10px 14px;
+      border-left: 3px solid #cf4b28;
+      background: #f4efe7;
+      color: #433d35;
+      font-size: 14px;
+      white-space: pre-line;
+    }
     #notice:empty,
     #error:empty {
       display: none;
@@ -406,7 +416,8 @@
       e.preventDefault();
       const token = secret.value.trim();
       if (!/^rk_[a-f0-9]{64}$/.test(token)) {
-        $('#error').textContent = 'Enter the complete key your administrator gave you.';
+        $('#error').textContent =
+          'Enter the complete key your administrator gave you.';
         return;
       }
       $('#connect').disabled = true;
@@ -443,6 +454,12 @@
       e.preventDefault();
       ask(input.value.trim());
     };
+    function comparison(text) {
+      const note = document.createElement('span');
+      note.className = 'comparison';
+      note.textContent = text;
+      return note;
+    }
     async function ask(prompt, model) {
       if (!prompt || busy) return;
       if (!key) {
@@ -481,7 +498,7 @@
             const retry = document.createElement('button');
             retry.textContent = 'Switch to ' + data.suggested_model;
             retry.onclick = () => ask(prompt, data.suggested_model);
-            notice.append(retry);
+            notice.append(comparison(data.rate_comparison), retry);
           }
           return;
         }
@@ -503,6 +520,11 @@
         const reply = document.createElement('div');
         reply.className = 'reply';
         reply.innerHTML = formatReply(data.text);
+        if (data.rate_comparison) {
+          answer.append(
+            comparison('Switched automatically. ' + data.rate_comparison),
+          );
+        }
         answer.append(reply, meta);
         $('#messages').append(question, name, answer);
         input.value = '';

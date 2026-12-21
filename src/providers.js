@@ -2,6 +2,8 @@
 export function providers(env, transport = fetch) {
   const openai = 'gpt-5.4-mini';
   const gemini = 'gemini-3.1-flash-lite';
+  const openaiRates = { input: 750, output: 4500 };
+  const geminiRates = { input: 250, output: 1500 };
   async function post(url, headers, body) {
     const response = await transport(url, {
       method: 'POST',
@@ -36,6 +38,7 @@ export function providers(env, transport = fetch) {
   return [
     {
       model: openai,
+      rates: openaiRates,
       async count(input) {
         return (await responses('/input_tokens', { input })).input_tokens;
       },
@@ -59,14 +62,14 @@ export function providers(env, transport = fetch) {
           usage: meter(
             data.usage?.input_tokens,
             data.usage?.output_tokens,
-            750,
-            4500,
+            openaiRates,
           ),
         };
       },
     },
     {
       model: gemini,
+      rates: geminiRates,
       async count(prompt) {
         return (await google('countTokens', prompt)).totalTokens;
       },
@@ -92,15 +95,15 @@ export function providers(env, transport = fetch) {
             ].includes(candidate?.finishReason),
           truncated: candidate?.finishReason === 'MAX_TOKENS',
           // Include thinking tokens in the output charge.
-          usage: meter(input, meta?.totalTokenCount - input, 250, 1500),
+          usage: meter(input, meta?.totalTokenCount - input, geminiRates),
         };
       },
     },
   ];
 }
 
-function meter(input, output, inputRate, outputRate) {
+function meter(input, output, rates) {
   if (![input, output].every((n) => Number.isSafeInteger(n) && n >= 0))
     return null;
-  return { input, output, cost: input * inputRate + output * outputRate };
+  return { input, output, cost: input * rates.input + output * rates.output };
 }

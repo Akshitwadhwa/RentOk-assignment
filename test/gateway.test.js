@@ -43,7 +43,7 @@ after(() => {
   rmSync(dir, { recursive: true });
 });
 
-async function setup(t, cap, primary) {
+async function setup(t, cap, primary, secondary) {
   const db = await openStore(testUrl);
   const key = await db.issue(t.name, cap);
   const calls = [];
@@ -56,6 +56,7 @@ async function setup(t, cap, primary) {
       if (url.endsWith('/responses')) return primary();
       if (url.endsWith(':countTokens'))
         return Response.json({ totalTokens: 5 });
+      if (secondary && url.endsWith(':generateContent')) return secondary();
       if (url.endsWith(':generateContent'))
         return Response.json({
           candidates: [{ content: { parts: [{ text: 'hello' }] } }],
@@ -140,6 +141,12 @@ test('OpenAI rejection releases hold, Gemini counts independently', async (t) =>
   const result = await request();
   assert.equal(result.data.text, 'hello');
   assert.equal(result.data.estimated_usd, 0.00000725);
+  assert.ok(
+    result.data.rate_comparison.includes('Input $0.75 → $0.25 (66.7% less)'),
+  );
+  assert.ok(
+    result.data.rate_comparison.includes('Output $4.50 → $1.50 (66.7% less)'),
+  );
   assert.equal(calls[3].headers['x-goog-api-key'], 'secondary');
   assert.equal(calls[3].body.generationConfig.maxOutputTokens, 16);
   assert.equal((await request('/usage')).data.remaining, 12);
@@ -163,6 +170,8 @@ test('timeout offers an affordable switch and waits for caller confirmation', as
   assert.equal(status, 504);
   assert.equal(data.suggested_model, 'gemini-3.1-flash-lite');
   assert.equal(data.remaining_tokens, 21);
+  assert.ok(data.message.includes('21 tokens (5 input + up to 16 output)'));
+  assert.ok(data.rate_comparison.includes('66.7% less'));
   assert.equal(calls.length, 3);
   assert.ok(calls[2].url.endsWith(':countTokens'));
   assert.equal(
@@ -172,6 +181,28 @@ test('timeout offers an affordable switch and waits for caller confirmation', as
   const usage = (await request('/usage')).data;
   assert.equal(usage.held, 20);
   assert.equal(usage.used, 9);
+});
+
+test('switching from Gemini to GPT discloses the higher rates before generation', async (t) => {
+  const { request, key, calls } = await setup(
+    t,
+    41,
+    success,
+    () => new Response(null, { status: 504 }),
+  );
+  const { status, data } = await request(
+    '/chat',
+    key,
+    16,
+    'gemini-3.1-flash-lite',
+  );
+  assert.equal(status, 504);
+  assert.equal(data.suggested_model, 'gpt-5.4-mini');
+  assert.ok(data.rate_comparison.includes('Input $0.25 → $0.75 (200.0% more)'));
+  assert.ok(
+    data.rate_comparison.includes('Output $1.50 → $4.50 (200.0% more)'),
+  );
+  assert.equal(calls.length, 3);
 });
 
 test('insufficient fallback balance preserves timeout and never suggests a switch', async (t) => {
@@ -184,6 +215,7 @@ test('insufficient fallback balance preserves timeout and never suggests a switc
   assert.equal(status, 504);
   assert.equal(data.error, 'provider_timeout');
   assert.equal(data.suggested_model, undefined);
+  assert.equal(data.rate_comparison, undefined);
   assert.equal(data.remaining_tokens, 20);
   assert.equal(calls.length, 3);
 });

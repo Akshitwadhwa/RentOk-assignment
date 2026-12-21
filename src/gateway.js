@@ -15,6 +15,34 @@ function isTimeout(error) {
   );
 }
 
+// Compare the same number of tokens. The two models may generate different answers.
+function compareRates(from, to) {
+  const dollars = (n) => '$' + (n / 1000).toFixed(2);
+  const describe = (kind) => {
+    const oldRate = from.rates[kind],
+      newRate = to.rates[kind];
+    const change = Math.abs(((newRate - oldRate) / oldRate) * 100).toFixed(1);
+    return (
+      dollars(oldRate) +
+      ' → ' +
+      dollars(newRate) +
+      (newRate === oldRate
+        ? ' (same)'
+        : ' (' + change + '% ' + (newRate < oldRate ? 'less' : 'more') + ')')
+    );
+  };
+  return (
+    from.model +
+    ' → ' +
+    to.model +
+    ' · USD per million tokens\nInput ' +
+    describe('input') +
+    ' · Output ' +
+    describe('output') +
+    '\nActual token counts and total cost may differ.'
+  );
+}
+
 async function timeoutResponse(
   store,
   id,
@@ -67,13 +95,18 @@ async function timeoutResponse(
       ...info,
       remaining_tokens: remaining,
       suggested_model: alternative.model,
+      rate_comparison: compareRates(route, alternative),
       message:
         message +
         ' Would you like to switch to ' +
         alternative.model +
-        '? Resend the same request with model set to ' +
-        alternative.model +
-        '.',
+        '? This needs a reservation of ' +
+        required +
+        ' tokens (' +
+        count +
+        ' input + up to ' +
+        limit +
+        ' output).',
     },
   ];
 }
@@ -137,6 +170,9 @@ async function complete(store, routes, id, prompt, limit, model) {
       {
         request_id: requestId,
         model: route.model,
+        ...(route !== selected[0] && {
+          rate_comparison: compareRates(selected[0], route),
+        }),
         text,
         truncated,
         input_tokens: usage.input,

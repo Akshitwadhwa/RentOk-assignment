@@ -293,7 +293,7 @@
       >
         <circle cx="8" cy="15" r="5" />
         <path d="m12 11 9-9m-5 5 3 3m0-6 3 3" /></svg
-      ><span id="account">Add virtual key</span>
+      ><span id="account">Enter your key</span>
     </button>
   </header>
   <main>
@@ -344,17 +344,18 @@
   </main>
   <dialog aria-labelledby="title">
     <form id="login">
-      <h2 id="title">Your virtual key</h2>
-      <small
-        >Use the rk_ key from your administrator. It stays in this tab until you
-        refresh. Never enter a provider key here.</small
-      >
+      <h2 id="title">Enter your access key</h2>
+      <small id="key-help">
+        Enter the personal key your administrator gave you. Never enter an
+        administrator password or an OpenAI or Gemini API key.
+      </small>
       <input
         id="secret"
         type="password"
-        placeholder="rk_…"
+        placeholder="Your personal access key"
         autocomplete="off"
-        aria-label="Virtual key"
+        aria-label="Your personal access key"
+        aria-describedby="key-help"
         required
       />
       <p id="error" role="alert"></p>
@@ -387,7 +388,7 @@
       if (!r.ok)
         throw Error(
           r.status === 401
-            ? 'Invalid virtual key.'
+            ? 'This key was not recognized. Check with your administrator.'
             : 'Unable to check your balance.',
         );
       return r.json();
@@ -405,7 +406,7 @@
       e.preventDefault();
       const token = secret.value.trim();
       if (!/^rk_[a-f0-9]{64}$/.test(token)) {
-        $('#error').textContent = 'Use the virtual key that starts with rk_.';
+        $('#error').textContent = 'Enter the complete key your administrator gave you.';
         return;
       }
       $('#connect').disabled = true;
@@ -469,10 +470,10 @@
           notice.textContent =
             data.message ||
             {
-              401: 'Check your virtual key.',
+              401: 'Check your personal access key.',
               429: 'Insufficient tokens for this request.',
-              503: 'OpenAI is not configured. Set OPENAI_API_KEY in the server .env file.',
-              502: 'The provider could not answer. Check the server credentials and provider availability.',
+              503: 'Chat is not configured yet. Please contact your administrator.',
+              502: 'The provider could not answer. Please try again later.',
               422: 'The provider declined this request.',
             }[r.status] ||
             'Unable to send this message.';

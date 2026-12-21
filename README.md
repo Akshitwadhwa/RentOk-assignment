@@ -8,7 +8,7 @@ The server and admin CLI apply pending Drizzle migrations automatically from `dr
 
 This workspace has a private PostgreSQL 16 cluster in ignored `data/pg` on 127.0.0.1:55432. It starts manually. After a restart, run `pg_ctl -D data/pg -l data/pg.log start` from the project root. Stop it with `pg_ctl -D data/pg stop`. The cluster and credentials are local to this workspace.
 
-For the local chatbot, run `npm run dev` and open [RentOk Chat](http://127.0.0.1:3000). This mode binds to the local machine and reads provider keys from .env on every message. You can open the page and connect a virtual key before configuring OpenAI. Use **Add virtual key** to connect, then type a question and press Enter. Each message is independent. The transcript stays in the page until a refresh or account change.
+For the local chatbot, run `npm run dev` and open [RentOk Chat](http://127.0.0.1:3000). This mode binds to the local machine and reads provider keys from .env on every message. You can open the page and connect a virtual key before configuring OpenAI. Use **Enter your key** to connect, then type a question and press Enter. Each message is independent. The transcript stays in the page until a refresh or account change.
 
 1. Fill in `OPENAI_API_KEY` and optionally `GEMINI_API_KEY` for fallback in the server's ignored `.env`. For a fresh checkout, first copy `.env.example` to `.env`. Never put provider credentials in the client.
 2. From the project directory, issue a private gateway key and start the service.

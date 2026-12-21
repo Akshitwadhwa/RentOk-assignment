@@ -266,7 +266,10 @@ test('chat page serves only the UI and checks configured providers per request',
     return db.close();
   });
   const base = 'http://127.0.0.1:' + server.address().port;
-  assert.match(await (await fetch(base)).text(), /Add virtual key/);
+  const page = await (await fetch(base)).text();
+  assert.match(page, /Enter your key/);
+  assert.match(page, /Enter the personal key your administrator gave you/);
+  assert.doesNotMatch(page, /virtual key/i);
   assert.equal((await fetch(base + '/.env')).status, 404);
   const chat = () =>
     fetch(base + '/chat', {

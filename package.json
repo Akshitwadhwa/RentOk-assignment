@@ -10,7 +10,8 @@
     "admin": "node --env-file-if-exists=.env src/admin.js",
     "test": "node --test",
     "studio": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs studio --host 127.0.0.1",
-    "dev": "node --env-file-if-exists=.env src/server.js --local"
+    "dev": "node --env-file-if-exists=.env src/server.js --local",
+    "studio:render": "node --env-file=.env.render ./node_modules/drizzle-kit/bin.cjs studio --host 127.0.0.1"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

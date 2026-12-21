@@ -3,7 +3,7 @@
 
 I built a Node.js gateway and a simple chat page where each user signs in with a personal access key. I can set a lifetime token cap for each key and check the total estimated spend in Drizzle Studio. The gateway keeps provider credentials on the server, checks the balance before generation and logs usage in PostgreSQL. The chat gives a plain limit message when a request exceeds its budget. Detailed usage is available through the authenticated `GET /usage` API.
 
-**Deployment status** — [RentOk Chat](https://rentok-assignment.onrender.com) runs on Render with PostgreSQL 16. The hosted database records a successful GPT-5.4 mini response. I deployed with OpenAI only and left Gemini for later. I tested both directions of the switch with simulated provider responses. A live Gemini test still requires `GEMINI_API_KEY` on Render.
+**Deployment status** — RentOk Chat runs on Render with PostgreSQL 16. The hosted database records a successful GPT-5.4 mini response. At the time of this check, the live model list returned only `gpt-5.4-mini`, so Rahul can select GPT or Auto and both use GPT. Enabling Gemini on Render requires a working `GEMINI_API_KEY`. I tested switching in both directions with simulated provider responses. [Live model list](https://rentok-assignment.onrender.com/models)
 
 ## How one request works
 
@@ -49,13 +49,21 @@ I keep the provider keys on the server so every generation goes through one budg
 
 A one-line answer and a long explanation each count as one request, even though they can use very different amounts of the budget. A rupee cap would track money more directly, but it would also depend on model prices and exchange rates. I chose a lifetime token cap per key and report spend separately.
 
+For this version, I gave each key one token pool so Rahul can use his allowance across models. In a later version, I could give his key a separate allowance for each model. I’d size each pool around the model’s input and output prices, its output limits and the tasks Rahul expects to run on it. If a request switched models, the gateway would check the destination model’s pool before reserving tokens for that attempt.
+
 I use the [OpenAI input count](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count/) or [Gemini token count](https://ai.google.dev/gemini-api/docs/tokens) before generation. This adds a network call. Reserving the full output allowance can also reject a request whose eventual answer might have fit. The caller can lower the output limit and try again.
 
 ### 3. Why did I switch from SQLite to PostgreSQL?
 
 SQLite was easy to run locally and already protected the budget by serializing writes. I switched because I wanted Rahul and Priya to be able to reserve tokens independently, even if I later run more than one gateway server. PostgreSQL gives me row-level locks at the cost of running a database service and managing its connections.
 
-**What if two requests arrive at the same time?** Suppose Rahul has 50 tokens left and both requests need 36. The first transaction locks his row with `SELECT FOR UPDATE`, checks the balance and records its reservation. The second waits for that lock, then reads the updated balance in a separate query at `READ COMMITTED`. It sees 14 tokens left and returns `429`. Priya’s requests can still reserve tokens against her own row.
+#### Concurrency when two requests use the same key
+
+Suppose Rahul has 50 tokens left on his key and sends two requests at the same time. After counting each prompt and adding its output allowance, the gateway needs to reserve 36 tokens for each request.
+
+1. The first transaction locks Rahul’s user row with `SELECT FOR UPDATE`, reads `cap − used − held`, records a 36-token reservation and commits. The lock is released before generation starts.
+2. The second transaction takes the same lock, waiting if necessary. It reads the balance in a separate statement at `READ COMMITTED` so it sees the first transaction’s committed reservation. While those 36 tokens are held, only 14 are available. The gateway returns `429` before sending the second generation request.
+3. When the first provider reports usage, the gateway replaces the hold with the actual token count. A later request can spend the remaining balance. Priya’s key has its own row and budget.
 
 I verified this in [the PostgreSQL concurrency test](./test/gateway.test.js). I sent 12 simultaneous reservation attempts across two connection pools. Each needed all 100 available tokens. Exactly one succeeded and the other 11 were denied. The lock lasts only through the balance check and reservation. If two requests both fit, both can generate answers concurrently.
 
@@ -74,7 +82,7 @@ I return one complete response and save usage before sending it. Streaming would
 
 ### 5. When should the gateway switch models?
 
-Rahul can select a specific model or leave **Auto** on. A manual choice limits generation to that model, so a failure may need a manual retry. The chat uses `GET /models` to enable configured options. With one provider, Auto uses it for every request.
+Rahul can choose **Auto**, **GPT-5.4 mini** or **Gemini 3.1 Flash-Lite** below the prompt and change his choice before each message. The chat enables the models returned by `GET /models`. Choosing a model sends its ID in `POST /chat` and limits generation to that model for that request. Choosing Auto omits the `model` field and runs the router for each new prompt. Each successful reply shows the model that answered and why it was selected.
 
 With both providers configured, I run a small rule in `src/router.js` before counting tokens on every Auto request.
 
@@ -88,13 +96,15 @@ I use Gemini for recognized greetings, simple definitions, translations, summari
 
 Always using GPT would be simpler, but Gemini costs about two-thirds less for the same token counts at the rates below. Always using Gemini could mean paying for a second answer on difficult tasks. A separate AI classifier would add latency and another possible failure to every request. The local rule is fast, testable and easy to explain in the chat through `routing_reason`. Its English keywords can miss routine prompts in other languages or mistake a hard question for a simple one. I’d compare quality, retries and cost per useful answer on a labeled set of prompts before tuning the thresholds.
 
-Each count and generation call has a separate 20-second timeout. With both providers configured, I allow one automatic fallback on ordinary provider errors. Retrying the same rate-limited provider could just repeat the failure. A timeout is different because the caller may already have incurred a charge, so I ask before starting another generation.
+#### Fallback policy after a provider fails
+
+Each token count and each generation has its own 20-second timeout. In Auto, an ordinary provider error can trigger one attempt with the other configured model. Retrying a rate-limited provider immediately could repeat the failure. A generation timeout leaves the charge uncertain, so Rahul decides whether to spend tokens on another attempt.
 
 | What happens | What the gateway does |
 |---|---|
-| The first provider rate-limits an Auto request | Releases the reservation, counts the prompt with the other provider and tries it once if the balance covers it. |
-| A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The chat shows the relative input and output prices and a switch button. The gateway rechecks the balance when the user accepts. |
-| The caller explicitly selects a model | Uses only that model for generation unless the caller submits another request. |
+| The first provider rate-limits an Auto generation | Releases the rejected attempt’s hold. Counts the prompt with the other provider and tries it once if the balance covers it. This works in either direction. A successful fallback shows the answering model and both models’ input and output rates. |
+| A provider times out in Auto or manual mode | Returns `504`. If an untried configured model can count the prompt and fits the balance, the chat shows the relative input and output prices and a **Switch** button. Clicking it submits the same prompt as a new request for that model. The gateway checks the balance again. |
+| Rahul manually picks a model and it fails with an ordinary provider error | Returns `502` after that model fails. Rahul can resend the prompt with the same model, choose another available model, or return to Auto. |
 | The provider explicitly refuses the prompt | Stops and returns `422`. |
 | The key cannot cover a reservation | Returns `429` before starting that generation. |
 
@@ -131,8 +141,8 @@ I started from an empty directory and built a minimal chat page where users can 
 
 My next admin feature would be a dashboard for managing customer keys. Today, if Rahul asks why his request was rejected, I open Drizzle Studio to check his balance and switch to the CLI if I need to adjust his cap. In the dashboard, I’d look up Rahul and see his cap, tokens used, tokens on hold, remaining balance and estimated spend together. I could open his recent attempts to see which model ran and whether it timed out, then change his cap if appropriate. I’d also be able to issue a new customer’s key from the same admin-only page.
 
-With another week, I’d also work on three backend issues.
+## Where it breaks and what I’d fix with one more week
 
-1. **Resolve uncertain charges.** A crash can leave a reservation pending indefinitely. I’d compare stale attempts with provider records where available and flag the rest for manual review.
-2. **Protect the provider accounts.** I’d add key rotation and rate limits on token-count requests. A caller can currently trigger repeated counts without completing a generation.
-3. **Keep balance checks fast.** The database currently sums each key’s attempt history. I’d measure how that query performs as the history grows, then introduce transactional counters if needed.
+1. **A crash can leave Rahul’s budget tied up.** If the gateway reserves tokens and stops before recording the outcome, the reservation survives the restart. Rahul’s next request can get a `429` even if he never received the first answer. I’d fix this first by checking stale attempts against provider records where available and flagging uncertain charges for manual review.
+2. **Token counting can consume provider quota.** The gateway asks the provider to count the prompt before it knows whether the full request fits. Repeated requests can use up provider rate limits even when none reaches generation. I’d rate-limit count requests per key and add key rotation so I can replace a misused key.
+3. **Long usage histories can slow down new requests.** PostgreSQL sums a key’s attempt history while checking its balance. As that history grows, a concurrent request for the same key may wait longer for the row lock. I’d measure reservation latency as the history grows and, if the sum becomes the bottleneck, update per-key totals in the same transaction as each reservation or settlement.

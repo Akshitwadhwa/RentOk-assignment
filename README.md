@@ -19,33 +19,15 @@ curl -sS https://rentok-assignment.onrender.com/chat \
 unset GATEWAY_KEY
 ```
 
-## Run locally
+## Gateway design choices
 
-This workspace has a private PostgreSQL 16 cluster in ignored `data/pg` on 127.0.0.1:55432. It starts manually. After a restart, run `pg_ctl -D data/pg -l data/pg.log start` from the project root. Stop it with `pg_ctl -D data/pg stop`. The cluster and credentials are local to this workspace.
+- **Language, framework, datastore and host.** I wrote the gateway in JavaScript on Node.js 24. Its built-in HTTP server handles the routes, and `fetch` calls the providers. A Render web service serves both the API and the chat page. Drizzle ORM and the `pg` driver connect it to PostgreSQL 16 on Render. I chose PostgreSQL because a row lock lets two requests for the same key safely compete for the last available tokens.
+- **Budget and estimated cost.** I chose a lifetime token cap per key. Counting requests would treat a one-line reply and a long explanation equally. A ₹ cap would also depend on model prices and exchange rates. Before generation, the gateway reserves the provider’s input count plus the requested output allowance. Once usage arrives, it records the actual counts and releases the unused allowance. Estimated USD is `(input tokens × input rate + output tokens × output rate) / 1,000,000`, using the model’s configured USD rates per million tokens. For example, 12 input and 18 output tokens on GPT-5.4 mini give `(12 × 0.75 + 18 × 4.50) / 1,000,000 = $0.000090`. [Configured rates](./src/providers.js)
+- **Sync vs. async usage logging.** The database calls use `async/await`. Each request waits for PostgreSQL to record its generation attempt and usage before returning a successful answer. This adds a database round trip, but a caller can immediately check the updated spend through `GET /usage`. Logging in a background worker could return the answer sooner, but I’d need a durable queue and retry handling to avoid losing charges.
+- **Request and response schema.** I use one small gateway contract for both providers. Callers send `prompt` and optionally `model` and `max_output_tokens` to `POST /chat`. The gateway translates the prompt into OpenAI’s `input` or Gemini’s `contents`, then returns one non-streaming JSON response with `text`, the answering model, the request ID, token counts and estimated cost. Clients can switch providers with the same request shape. Provider-specific features such as tool calls are outside this contract.
+- **Caching.** The gateway has no exact-match or semantic answer cache. It keeps prompts and answers out of PostgreSQL. Sending the same prompt twice can therefore incur two provider charges. I accepted that cost because two similar prompts can require different answers, and I wanted each completed generation tied to its own usage record.
 
-For the local chatbot, run `npm run dev` and open [RentOk Chat](http://127.0.0.1:3000). This mode binds to the local machine and reads provider keys from .env on every message. You can open the page and connect a virtual key before configuring OpenAI. Use **Enter your key** to connect, then type a question and press Enter. Each message is independent. The transcript stays in the page until a refresh or account change.
-
-1. Fill in `OPENAI_API_KEY` and optionally `GEMINI_API_KEY` for routing and fallback in the server's ignored `.env`. For a fresh checkout, first copy `.env.example` to `.env`. Never put provider credentials in the client.
-2. From the project directory, issue a private gateway key and start the service.
-
-```sh
-npm run admin -- issue alice 10000
-npm start
-```
-
-The command displays the key once. Give it only to Alice. Each username has one key. Possession of the key authenticates the caller. There is no password login or public registration. To change Alice's lifetime token cap without resetting usage, run `npm run admin -- budget alice 25000`. Set the cap to 0 to block new generation.
-
-3. In another terminal, enter the virtual key at the hidden prompt (zsh).
-
-```sh
-read -rs 'GATEWAY_KEY?Virtual key: '
-curl -sS http://localhost:3000/chat \
-  -H "Authorization: Bearer $GATEWAY_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"prompt":"Explain a database index in one sentence.","max_output_tokens":128}'
-curl -sS http://localhost:3000/usage -H "Authorization: Bearer $GATEWAY_KEY"
-unset GATEWAY_KEY
-```
+## Gateway API
 
 `POST /chat` takes a single text prompt. The output allowance defaults to 256 and accepts 16–4096. Success includes text, request ID, model, truncation flag, input and output token counts and estimated USD for the returned generation. `GET /usage` totals all metered attempts for the authenticated key, including any billed attempts before fallback. `GET /health` checks process availability only.
 

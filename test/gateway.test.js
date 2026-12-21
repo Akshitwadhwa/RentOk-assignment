@@ -71,7 +71,7 @@ async function setup(t, cap, primary, secondary) {
     server.close();
     return db.close();
   });
-  async function request(path = '/chat', token = key, limit = 16, model) {
+  async function request(path = '/chat', token = key, limit = 16, model, prompt = 'Debug this query') {
     const response = await fetch(
       'http://127.0.0.1:' + server.address().port + path,
       {
@@ -79,7 +79,7 @@ async function setup(t, cap, primary, secondary) {
         ...(path === '/chat' && {
           method: 'POST',
           body: JSON.stringify({
-            prompt: 'hi',
+            prompt,
             max_output_tokens: limit,
             model,
           }),
@@ -351,4 +351,36 @@ test('user spending includes idle keys and totals metered attempts independently
   });
   assert.equal(rows[1].total_spent_usd, '0.000000000');
   assert.equal(rows[1].tokens_remaining, '100');
+});
+
+test('Auto routes each prompt independently and manual selection wins', async (t) => {
+  const { request, calls, key } = await setup(t, 5000, success);
+  const ask = async (prompt, limit = 16, model) =>
+    (await request('/chat', key, limit, model, prompt)).data;
+  const cheap = 'gemini-3.1-flash-lite';
+  const capable = 'gpt-5.4-mini';
+  const routine = 'Translate hello to French';
+  const first = await ask(routine);
+  assert.equal(first.model, cheap);
+  assert.equal(first.estimated_usd, 0.00000725);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith(':countTokens'));
+  assert.equal((await ask('What is wrong with this SQL?')).model, capable);
+  assert.equal((await ask('Unclear task')).model, capable);
+  assert.equal((await ask(routine, 513)).model, capable);
+  assert.equal((await ask('Summarize ' + 'x'.repeat(1200))).model, capable);
+  assert.equal((await ask('Hi')).model, cheap);
+  assert.equal((await ask(routine, 16, capable)).model, capable);
+  assert.equal((await ask('Debug this', 16, cheap)).model, cheap);
+});
+
+test('Auto retries a rejected economy request on the capable provider', async (t) => {
+  const { request, calls } = await setup(t, 21, success,
+    () => new Response('', { status: 429 }));
+  const { data } = await request('/chat', undefined, 16, undefined, 'Hello');
+  assert.equal(data.model, 'gpt-5.4-mini');
+  assert.match(data.routing_reason, /fallback/);
+  assert.match(data.rate_comparison, /200.0% more/);
+  assert.equal(calls.length, 4);
+  assert.equal((await request('/usage')).data.remaining, 14);
 });

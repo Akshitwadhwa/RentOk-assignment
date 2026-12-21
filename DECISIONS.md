@@ -12,6 +12,8 @@ Chat page or API client
   ↓ POST /chat with the user's key
 Node.js gateway → PostgreSQL checks the key and available balance
   ↓
+Router honors a manual choice or picks a model for this task
+  ↓
 Provider counts the prompt → PostgreSQL reserves input + maximum output
   ↓
 Provider generates the answer → PostgreSQL records usage and releases unused tokens
@@ -19,7 +21,7 @@ Provider generates the answer → PostgreSQL records usage and releases unused t
 Client receives the answer, model, token counts and estimated cost
 ```
 
-Suppose I give Rahul **10,000 tokens**. He sends his first prompt and asks for a short answer. Here’s what happens between sending the request and seeing his balance change.
+Suppose I give Rahul **10,000 tokens**. He selects GPT-5.4 mini, sends his first prompt and asks for a short answer. Here’s what happens between sending the request and seeing his balance change.
 
 1. **Issue the key.** I use the admin command to create Rahul’s account and set his cap. The command prints his virtual key once. PostgreSQL stores a SHA-256 hash of the key.
 2. **Identify the caller.** Rahul sends the key as a bearer token with `POST /chat`. The gateway hashes it and looks up the matching account. An invalid key gets a `401` before the prompt reaches a provider.
@@ -72,15 +74,25 @@ I return one complete response and save usage before sending it. Streaming would
 
 ### 5. When should the gateway switch models?
 
-I added a model picker so Rahul can decide which provider handles his prompt. **Auto** starts with GPT-5.4 mini and allows fallback. Selecting a model sends its ID with the request and keeps generation on that model. The choice stays active until Rahul changes it, switches accounts or refreshes the page. The trade-off is that a provider failure can require a manual retry. The chat uses `GET /models` to enable the models configured on the server.
+Rahul can select a specific model or leave **Auto** on. A manual choice limits generation to that model, so a failure may need a manual retry. The chat uses `GET /models` to enable configured options. With one provider, Auto uses it for every request.
 
-I don’t score a prompt’s difficulty or automatically send short questions to Gemini. A short debugging question can be harder than a long formatting task. I’d want to compare answer quality on a set of real tasks before trusting a routing rule.
+With both providers configured, I run a small rule in `src/router.js` before counting tokens on every Auto request.
+
+| Example | First choice | Why |
+|---|---|---|
+| “Translate hello to French” | Gemini 3.1 Flash-Lite | A short, well-defined transformation is a good place to save money. |
+| “What is wrong with this SQL?” | GPT-5.4 mini | The SQL signal overrides the simple opening. Even a short question can require debugging. |
+| “Help me plan this migration” | GPT-5.4 mini | When the task is unclear, I’d rather pay more than risk an answer that needs a second attempt. |
+
+I use Gemini for recognized greetings, simple definitions, translations, summaries and edits up to 1,200 characters with at most 512 requested output tokens. Code fences and words like “debug”, “compare” or “prove” override that rule. Everything else goes to GPT. These cutoffs limit the size of tasks I send to the cheaper model. They are starting assumptions, separate from the provider token count used for budgeting.
+
+Always using GPT would be simpler, but Gemini costs about two-thirds less for the same token counts at the rates below. Always using Gemini could mean paying for a second answer on difficult tasks. A separate AI classifier would add latency and another possible failure to every request. The local rule is fast, testable and easy to explain in the chat through `routing_reason`. Its English keywords can miss routine prompts in other languages or mistake a hard question for a simple one. I’d compare quality, retries and cost per useful answer on a labeled set of prompts before tuning the thresholds.
 
 Each count and generation call has a separate 20-second timeout. With both providers configured, I allow one automatic fallback on ordinary provider errors. Retrying the same rate-limited provider could just repeat the failure. A timeout is different because the caller may already have incurred a charge, so I ask before starting another generation.
 
 | What happens | What the gateway does |
 |---|---|
-| OpenAI rejects a request because of a provider rate limit | For a default request, releases the reservation, counts the prompt with Gemini and tries it once if the balance covers it. |
+| The first provider rate-limits an Auto request | Releases the reservation, counts the prompt with the other provider and tries it once if the balance covers it. |
 | A provider times out | Returns `504`. If an untried model fits the available balance, the response offers a switch through `suggested_model`. The chat shows the alternative’s token reservation and a switch button. The gateway rechecks the balance when the user accepts. |
 | The caller explicitly selects a model | Uses only that model for generation unless the caller submits another request. |
 | The provider explicitly refuses the prompt | Stops and returns `422`. |
@@ -113,7 +125,7 @@ Releasing the hold immediately lets Rahul try again, but he could spend the same
 
 ## What I left out
 
-I started from an empty directory and built a minimal chat page where users can enter their key and send a prompt. I left out a custom admin dashboard because I could already issue keys and change token caps from the CLI, then check each key’s spend in Drizzle Studio. That gave me time to test what happens when two requests compete for the last tokens or a provider times out. I deferred semantic caching because reusing an answer for a similar question could give someone the wrong information. I left task-based routing for a future quality evaluation.
+I started from an empty directory and built a minimal chat page where users can enter their key and send a prompt. I left out a custom admin dashboard because I could already issue keys and change token caps from the CLI, then check each key’s spend in Drizzle Studio. That gave me time to test what happens when two requests compete for the last tokens or a provider times out. I deferred semantic caching because reusing an answer for a similar question could give someone the wrong information.
 
 ## What I’d build next
 

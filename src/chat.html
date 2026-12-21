@@ -569,6 +569,8 @@
         question.textContent = prompt;
         name.textContent = 'RentOk';
         meta.textContent =
+          data.routing_reason +
+          ' · ' +
           data.model +
           ' · ' +
           (data.input_tokens + data.output_tokens) +

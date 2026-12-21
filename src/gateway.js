@@ -1,3 +1,4 @@
+import { selectRoutes } from './router.js';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -116,8 +117,7 @@ async function complete(store, routes, id, prompt, limit, model) {
   const exhausted = [429, { error: 'token_budget_exceeded' }];
   if ((await store.usage(id)).remaining < limit) return exhausted;
 
-  const selected =
-    model === undefined ? routes : routes.filter((r) => r.model === model);
+  const { selected, reason } = selectRoutes(routes, prompt, limit, model);
   if (!selected.length) return [400, { error: 'unsupported_model' }];
   const alternative = routes.find((r) => r !== selected[0]);
   for (const route of selected) {
@@ -170,6 +170,7 @@ async function complete(store, routes, id, prompt, limit, model) {
       {
         request_id: requestId,
         model: route.model,
+        routing_reason: route === selected[0] ? reason : 'Auto · Provider fallback',
         ...(route !== selected[0] && {
           rate_comparison: compareRates(selected[0], route),
         }),

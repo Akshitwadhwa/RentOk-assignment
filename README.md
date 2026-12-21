@@ -6,7 +6,7 @@ The server and admin CLI apply pending Drizzle migrations automatically from `dr
 
 ## Try the deployed gateway
 
-Open [RentOk Chat](https://rentok-assignment.onrender.com) with your assigned access key. Choose a model below the prompt or leave **Auto** selected for OpenAI with fallback when configured. Greyed-out models need server configuration. The available IDs are listed at `GET /models`.
+Open [RentOk Chat](https://rentok-assignment.onrender.com) with your assigned access key. Choose a model below the prompt or leave **Auto** selected for per-request routing. Greyed-out models need server configuration. The available IDs are listed at `GET /models`.
 
 To test a specific model from zsh, enter your hosted access key at the hidden prompt.
 
@@ -25,7 +25,7 @@ This workspace has a private PostgreSQL 16 cluster in ignored `data/pg` on 127.0
 
 For the local chatbot, run `npm run dev` and open [RentOk Chat](http://127.0.0.1:3000). This mode binds to the local machine and reads provider keys from .env on every message. You can open the page and connect a virtual key before configuring OpenAI. Use **Enter your key** to connect, then type a question and press Enter. Each message is independent. The transcript stays in the page until a refresh or account change.
 
-1. Fill in `OPENAI_API_KEY` and optionally `GEMINI_API_KEY` for fallback in the server's ignored `.env`. For a fresh checkout, first copy `.env.example` to `.env`. Never put provider credentials in the client.
+1. Fill in `OPENAI_API_KEY` and optionally `GEMINI_API_KEY` for routing and fallback in the server's ignored `.env`. For a fresh checkout, first copy `.env.example` to `.env`. Never put provider credentials in the client.
 2. From the project directory, issue a private gateway key and start the service.
 
 ```sh
@@ -51,7 +51,9 @@ unset GATEWAY_KEY
 
 ### Switching models after a timeout
 
-Omit `model` for OpenAI first with automatic Gemini fallback on ordinary provider errors. Set `model` to `gpt-5.4-mini` or `gemini-3.1-flash-lite` to use only that model.
+Omit `model` for Auto. With both providers configured, try “Translate hello to French” for Gemini or “Debug this SQL query” for GPT. Auto uses Gemini for recognized routine prompts up to 1,200 characters and 512 requested output tokens. Complex signals, larger requests and unclear tasks go to GPT. With OpenAI alone, every Auto request uses GPT. Successful replies include `model` and `routing_reason`. Auto can try the other provider once on ordinary errors. See [the policy and trade-offs](DECISIONS.md).
+
+Set `model` to `gpt-5.4-mini` or `gemini-3.1-flash-lite` to use only that model.
 
 A timeout returns HTTP 504 with `error: "provider_timeout"` and a `message`. The gateway may send the prompt to the other provider for token counting. If the untried model fits the available balance, the response includes `suggested_model`. To accept, repeat `POST /chat` with the same prompt and output limit and add the suggested model, as shown below.
 

@@ -38,6 +38,7 @@ export function providers(env, transport = fetch) {
   return [
     {
       model: openai,
+      tier: 'capable',
       rates: openaiRates,
       async count(input) {
         return (await responses('/input_tokens', { input })).input_tokens;
@@ -69,6 +70,7 @@ export function providers(env, transport = fetch) {
     },
     {
       model: gemini,
+      tier: 'economy',
       rates: geminiRates,
       async count(prompt) {
         return (await google('countTokens', prompt)).totalTokens;
